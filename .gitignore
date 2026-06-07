@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+chroma_db/
+server.out.log
+server.err.log
+start-test.log
+.env

@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DocChat — Ask Your Documents</title>
+  <meta name="description" content="Upload PDFs and documents, then ask questions. Powered by Google Gemini AI." />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            indigo: {
+              50:  '#eef2ff', 100: '#e0e7ff', 200: '#c7d2fe',
+              300: '#a5b4fc', 400: '#818cf8', 500: '#6366f1',
+              600: '#4f46e5', 700: '#4338ca', 800: '#3730a3', 900: '#312e81', 950: '#1e1b4b',
+            },
+            surface: {
+              950: '#08090f', 900: '#0e0f1a', 800: '#13152b',
+              700: '#1a1d36', 600: '#232748', 500: '#2d3260',
+            },
+          },
+          animation: {
+            'fade-in':   'fadeIn 0.35s ease-out',
+            'slide-up':  'slideUp 0.4s ease-out',
+            'pulse-dot': 'pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+            'spin-slow': 'spin 1.2s linear infinite',
+            'bounce-in': 'bounceIn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275)',
+          },
+          keyframes: {
+            fadeIn:   { '0%': { opacity: '0' },                                        '100%': { opacity: '1' } },
+            slideUp:  { '0%': { opacity: '0', transform: 'translateY(14px)' },         '100%': { opacity: '1', transform: 'translateY(0)' } },
+            bounceIn: { '0%': { opacity: '0', transform: 'scale(0.85)' },              '100%': { opacity: '1', transform: 'scale(1)' } },
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    html { color-scheme: dark; }
+    body { background-color: #08090f; }
+
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: #13152b; }
+    ::-webkit-scrollbar-thumb { background: #2d3260; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #6366f1; }
+
+    /* Glassmorphism */
+    .glass {
+      background: rgba(19, 21, 43, 0.65);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(99, 102, 241, 0.12);
+    }
+
+    /* Focus glow on textarea */
+    .chat-input:focus {
+      outline: none;
+      box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.55), 0 0 28px rgba(99, 102, 241, 0.18);
+    }
+
+    /* Drop zone active state */
+    .drop-zone.drag-over {
+      border-color: rgba(99, 102, 241, 0.8) !important;
+      background: rgba(99, 102, 241, 0.08) !important;
+      transform: scale(1.01);
+    }
+
+    /* Markdown styles */
+    .md-body h1, .md-body h2 { font-size: 1.1rem; font-weight: 700; color: #a5b4fc; margin: 1.1rem 0 0.4rem; border-bottom: 1px solid rgba(99,102,241,0.2); padding-bottom: 0.25rem; }
+    .md-body h3 { font-size: 1rem; font-weight: 600; color: #c7d2fe; margin: 0.9rem 0 0.35rem; }
+    .md-body p  { margin: 0.45rem 0; color: #c5ccec; line-height: 1.78; }
+    .md-body ul, .md-body ol { padding-left: 1.4rem; margin: 0.45rem 0; color: #c5ccec; }
+    .md-body li { margin: 0.2rem 0; }
+    .md-body code { background: rgba(99,102,241,0.14); color: #a5b4fc; padding: 0.1rem 0.32rem; border-radius: 4px; font-family: 'JetBrains Mono', monospace; font-size: 0.8rem; }
+    .md-body pre { background: #13152b; border: 1px solid rgba(99,102,241,0.18); border-radius: 8px; padding: 0.9rem; overflow-x: auto; margin: 0.65rem 0; }
+    .md-body pre code { background: transparent; padding: 0; color: #c7d2fe; }
+    .md-body strong { color: #e8ebfc; font-weight: 600; }
+    .md-body blockquote { border-left: 3px solid #6366f1; padding-left: 0.9rem; margin: 0.65rem 0; color: #818cf8; }
+    .md-body a { color: #818cf8; text-decoration: underline; text-underline-offset: 2px; }
+
+    /* File pill */
+    .file-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 8px; border-radius: 9999px; background: rgba(99,102,241,0.12); border: 1px solid rgba(99,102,241,0.25); font-size: 0.72rem; color: #c7d2fe; max-width: 200px; }
+
+    /* Button glow */
+    .btn-primary:hover { box-shadow: 0 0 22px rgba(99,102,241,0.45); }
+    .btn-primary:active { transform: scale(0.97); }
+
+    /* Confidence bar */
+    @keyframes barGrow { from { width: 0; } to { width: var(--bw); } }
+    .conf-fill { animation: barGrow 0.7s ease-out forwards; }
+
+    /* Shimmer loader */
+    @keyframes shimmer { 0% { background-position: -500px 0; } 100% { background-position: 500px 0; } }
+    .shimmer {
+      background: linear-gradient(90deg, #1a1d36 0%, #2d3260 50%, #1a1d36 100%);
+      background-size: 500px 100%;
+      animation: shimmer 1.3s infinite linear;
+    }
+
+    /* Ambient orbs */
+    .orb { position: fixed; border-radius: 50%; filter: blur(90px); opacity: 0.13; pointer-events: none; z-index: 0; }
+
+    /* Chat bubble */
+    .bubble-user { background: rgba(99,102,241,0.18); border: 1px solid rgba(99,102,241,0.25); border-radius: 18px 18px 4px 18px; }
+    .bubble-ai   { background: rgba(19, 21, 43, 0.85); border: 1px solid rgba(99,102,241,0.12); border-radius: 18px 18px 18px 4px; }
+  </style>
+</head>
+
+<body class="min-h-screen text-slate-200 font-sans antialiased dark">
+
+  <!-- Ambient orbs -->
+  <div class="orb w-[500px] h-[500px] bg-indigo-700 top-[-10rem] left-[-8rem]"></div>
+  <div class="orb w-80 h-80 bg-purple-700 bottom-[5%] right-[-5rem]"></div>
+  <div class="orb w-64 h-64 bg-indigo-500 top-[45%] left-[55%]"></div>
+
+  <!-- ─── HEADER ─── -->
+  <header class="relative z-10 glass sticky top-0 border-b border-white/5">
+    <div class="max-w-4xl mx-auto px-5 py-3.5 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-indigo-500 to-indigo-700 flex items-center justify-center shadow-lg shadow-indigo-950/60">
+          <svg class="w-4 h-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-sm font-bold text-white leading-tight">DocChat</h1>
+          <p class="text-[10px] text-slate-500 leading-tight">Powered by Gemini AI</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-3">
+        <!-- API status -->
+        <div id="api-status" class="flex items-center gap-1.5 text-xs text-slate-500">
+          <span id="api-dot" class="w-1.5 h-1.5 rounded-full bg-slate-600 animate-pulse-dot"></span>
+          <span id="api-text">Connecting…</span>
+        </div>
+        <a href="/docs" target="_blank" class="hidden sm:flex items-center gap-1 text-xs text-slate-500 hover:text-indigo-400 transition-colors">
+          <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>
+          API
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <!-- ─── MAIN ─── -->
+  <main class="relative z-10 max-w-4xl mx-auto px-5 py-8 space-y-6">
+
+    <!-- Hero -->
+    <div class="text-center animate-fade-in">
+      <h2 class="text-3xl sm:text-4xl font-extrabold bg-gradient-to-r from-indigo-300 via-indigo-400 to-purple-400 bg-clip-text text-transparent mb-2">
+        Ask Your Documents
+      </h2>
+      <p class="text-slate-400 text-sm max-w-lg mx-auto leading-relaxed">
+        Upload any PDF, text, or Markdown file and ask questions in plain English.
+        Gemini AI answers directly from your document — no setup required.
+      </p>
+    </div>
+
+    <!-- ─── Two column layout ─── -->
+    <div class="grid grid-cols-1 lg:grid-cols-5 gap-5">
+
+      <!-- LEFT — Upload Panel -->
+      <div class="lg:col-span-2 space-y-4 animate-slide-up" style="animation-delay:0.05s">
+        <div class="glass rounded-2xl p-5 space-y-4">
+          <h3 class="text-xs font-semibold text-slate-400 uppercase tracking-widest flex items-center gap-2">
+            <svg class="w-3.5 h-3.5 text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
+            </svg>
+            Upload Files
+          </h3>
+
+          <!-- Drop zone -->
+          <div id="drop-zone"
+               class="drop-zone border-2 border-dashed border-white/10 rounded-xl p-6 text-center cursor-pointer hover:border-indigo-500/40 hover:bg-indigo-500/5 transition-all duration-200"
+               onclick="document.getElementById('file-input').click()"
+               ondragover="handleDragOver(event)"
+               ondragleave="handleDragLeave(event)"
+               ondrop="handleDrop(event)">
+            <div class="flex flex-col items-center gap-2">
+              <div class="w-10 h-10 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center">
+                <svg class="w-5 h-5 text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M9 13h6m-3-3v6m5 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                </svg>
+              </div>
+              <div>
+                <p class="text-sm text-slate-300 font-medium">Drop files here</p>
+                <p class="text-xs text-slate-500 mt-0.5">or <span class="text-indigo-400 underline underline-offset-2">browse</span></p>
+              </div>
+              <p class="text-[10px] text-slate-600">PDF · TXT · Markdown</p>
+            </div>
+          </div>
+          <input type="file" id="file-input" multiple accept=".pdf,.txt,.md" class="hidden" onchange="handleFileSelect(event)" />
+
+          <!-- File list -->
+          <div id="file-list" class="space-y-2 hidden">
+            <p class="text-[10px] text-slate-500 uppercase tracking-wider font-semibold">Selected files</p>
+            <div id="file-items" class="space-y-1.5"></div>
+          </div>
+
+          <!-- Upload / Ready state -->
+          <div id="upload-actions">
+            <button id="upload-btn"
+              onclick="uploadFiles()"
+              disabled
+              class="btn-primary w-full py-2.5 bg-gradient-to-r from-indigo-600 to-indigo-500 text-white text-sm font-semibold rounded-xl transition-all duration-200 flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed shadow-lg shadow-indigo-950/50">
+              <svg id="upload-icon" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
+              </svg>
+              <svg id="upload-spinner" class="w-4 h-4 animate-spin-slow hidden" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+              </svg>
+              <span id="upload-label">Upload & Process</span>
+            </button>
+          </div>
+
+          <!-- Session ready badge -->
+          <div id="session-badge" class="hidden animate-bounce-in">
+            <div class="flex items-center gap-2 bg-emerald-500/10 border border-emerald-500/25 rounded-xl px-4 py-2.5">
+              <svg class="w-4 h-4 text-emerald-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
+              </svg>
+              <div>
+                <p class="text-xs font-semibold text-emerald-400">Documents ready</p>
+                <p id="session-file-count" class="text-[10px] text-emerald-600"></p>
+              </div>
+              <button onclick="resetSession()" class="ml-auto text-slate-500 hover:text-red-400 transition-colors" title="Clear and start over">
+                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Upload error -->
+          <div id="upload-error" class="hidden">
+            <div class="flex items-start gap-2 bg-red-500/10 border border-red-500/25 rounded-xl px-4 py-2.5">
+              <svg class="w-4 h-4 text-red-400 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+              </svg>
+              <p id="upload-error-msg" class="text-xs text-red-400"></p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tips card -->
+        <div class="glass rounded-2xl p-4 space-y-2.5">
+          <p class="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">Quick tips</p>
+          <div class="space-y-1.5 text-xs text-slate-500">
+            <div class="flex items-start gap-2">
+              <span class="text-indigo-400 mt-0.5">①</span>
+              <span>Upload one or more files (PDF, .txt, .md)</span>
+            </div>
+            <div class="flex items-start gap-2">
+              <span class="text-indigo-400 mt-0.5">②</span>
+              <span>Click <strong class="text-slate-400">Upload & Process</strong></span>
+            </div>
+            <div class="flex items-start gap-2">
+              <span class="text-indigo-400 mt-0.5">③</span>
+              <span>Ask any question about the document</span>
+            </div>
+            <div class="flex items-start gap-2">
+              <span class="text-indigo-400 mt-0.5">④</span>
+              <span>Press <kbd class="px-1 py-0.5 bg-surface-700 rounded text-[10px] border border-white/10">Ctrl+Enter</kbd> to submit</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT — Chat Panel -->
+      <div class="lg:col-span-3 space-y-4 animate-slide-up" style="animation-delay:0.1s">
+
+        <!-- Chat history -->
+        <div id="chat-history" class="space-y-4 min-h-[80px]">
+          <!-- Empty state -->
+          <div id="empty-state" class="glass rounded-2xl p-8 text-center">
+            <div class="w-12 h-12 mx-auto mb-3 rounded-2xl bg-indigo-500/10 border border-indigo-500/15 flex items-center justify-center">
+              <svg class="w-6 h-6 text-indigo-400/60" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/>
+              </svg>
+            </div>
+            <p class="text-sm text-slate-500">Upload a document to get started,<br/>then ask anything about it.</p>
+          </div>
+
+          <!-- Loading shimmer (hidden) -->
+          <div id="loading-shimmer" class="hidden glass rounded-2xl p-5 space-y-3">
+            <div class="flex gap-2 items-center">
+              <div class="shimmer h-3 w-20 rounded-md"></div>
+              <div class="shimmer h-3 w-16 rounded-md"></div>
+            </div>
+            <div class="shimmer h-3 w-full rounded-md"></div>
+            <div class="shimmer h-3 w-5/6 rounded-md"></div>
+            <div class="shimmer h-3 w-4/6 rounded-md"></div>
+          </div>
+        </div>
+
+        <!-- Input area -->
+        <div class="glass rounded-2xl p-4 space-y-3">
+          <!-- No-session warning -->
+          <div id="no-session-warning" class="flex items-center gap-2 bg-amber-500/10 border border-amber-500/20 rounded-xl px-3 py-2">
+            <svg class="w-3.5 h-3.5 text-amber-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+            </svg>
+            <p class="text-xs text-amber-400">Upload and process a document first</p>
+          </div>
+
+          <textarea id="query-input" rows="3"
+            placeholder="Ask a question about your document…"
+            class="chat-input w-full bg-surface-800 border border-white/8 rounded-xl px-4 py-3 text-slate-100 placeholder-slate-600 resize-none transition-all duration-200 text-sm leading-relaxed"
+            onkeydown="handleQueryKeydown(event)"></textarea>
+
+          <div class="flex items-center justify-between gap-3">
+            <!-- File source pills (shown after session ready) -->
+            <div id="source-pills" class="flex flex-wrap gap-1.5 hidden"></div>
+            <div id="query-hint" class="text-[10px] text-slate-600">Upload a document first</div>
+
+            <button id="ask-btn" onclick="submitQuery()" disabled
+              class="btn-primary shrink-0 px-6 py-2.5 bg-gradient-to-r from-indigo-600 to-indigo-500 text-white text-sm font-semibold rounded-xl transition-all duration-200 flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed shadow-lg shadow-indigo-950/50">
+              <svg id="ask-icon" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+              </svg>
+              <svg id="ask-spinner" class="w-4 h-4 animate-spin-slow hidden" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+              </svg>
+              <span id="ask-label">Ask</span>
+            </button>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+  </main>
+
+  <!-- ─── FOOTER ─── -->
+  <footer class="relative z-10 border-t border-white/5 mt-16 py-5 text-center text-[11px] text-slate-700">
+    DocChat &mdash; FastAPI + Gemini AI &mdash;
+    <a href="/docs" class="hover:text-indigo-400 transition-colors">Swagger UI</a>
+  </footer>
+
+  <!-- ─── SCRIPT ─── -->
+  <script>
+    // ── State ──────────────────────────────────────────────
+    let selectedFiles  = [];   // File objects waiting to be uploaded
+    let sessionId      = null; // Returned by POST /upload
+    let sessionFiles   = [];   // File names in the session
+    let chatMessages   = [];   // { role: 'user'|'ai', text: string }
+
+    // ── Session storage keys ────────────────────────────────
+    const SS_ID    = 'docchat_session_id';
+    const SS_FILES = 'docchat_session_files';
+
+    // ── Boot ───────────────────────────────────────────────
+    document.addEventListener('DOMContentLoaded', async () => {
+      checkHealth();
+      await restoreSession();
+    });
+
+    // ── Restore session from sessionStorage ────────────────
+    async function restoreSession() {
+      const savedId    = sessionStorage.getItem(SS_ID);
+      const savedFiles = sessionStorage.getItem(SS_FILES);
+      if (!savedId || !savedFiles) return;
+
+      // Validate the session is still alive on the server
+      try {
+        const res = await fetch('/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query: 'ping', session_id: savedId }),
+        });
+        if (res.status === 404) {
+          // Server restarted — session gone
+          sessionStorage.removeItem(SS_ID);
+          sessionStorage.removeItem(SS_FILES);
+          showToast('⚠️ Previous session expired (server restarted). Please re-upload your files.');
+          return;
+        }
+        // Session still valid — restore UI state
+        sessionId    = savedId;
+        sessionFiles = JSON.parse(savedFiles);
+        showSessionReady();
+      } catch {
+        // Network error — don't restore, silently fail
+      }
+    }
+
+    // ── Toast notification ─────────────────────────────────
+    function showToast(msg, duration = 5000) {
+      const toast = document.createElement('div');
+      toast.className = 'fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-xl glass border border-amber-500/30 text-xs text-amber-300 shadow-xl animate-fade-in flex items-center gap-2 max-w-sm text-center';
+      toast.innerHTML = `<span>${msg}</span>`;
+      document.body.appendChild(toast);
+      setTimeout(() => toast.remove(), duration);
+    }
+
+    // ── Health ─────────────────────────────────────────────
+    async function checkHealth() {
+      const dot  = document.getElementById('api-dot');
+      const text = document.getElementById('api-text');
+      try {
+        const res  = await fetch('/health');
+        const data = await res.json();
+        if (data.status === 'ok') {
+          dot.className  = 'w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse-dot';
+          text.textContent = 'API Online';
+          text.className = 'text-xs text-emerald-400';
+        } else { throw new Error(); }
+      } catch {
+        dot.className  = 'w-1.5 h-1.5 rounded-full bg-red-400';
+        text.textContent = 'API Offline';
+        text.className = 'text-xs text-red-400';
+      }
+    }
+
+    // ── Drag & drop ────────────────────────────────────────
+    function handleDragOver(e) {
+      e.preventDefault();
+      document.getElementById('drop-zone').classList.add('drag-over');
+    }
+    function handleDragLeave(e) {
+      document.getElementById('drop-zone').classList.remove('drag-over');
+    }
+    function handleDrop(e) {
+      e.preventDefault();
+      document.getElementById('drop-zone').classList.remove('drag-over');
+      addFiles([...e.dataTransfer.files]);
+    }
+    function handleFileSelect(e) {
+      addFiles([...e.target.files]);
+      e.target.value = '';   // reset so same file can be re-selected
+    }
+
+    function addFiles(newFiles) {
+      const allowed = new Set(['.pdf', '.txt', '.md']);
+      const valid = newFiles.filter(f => {
+        const ext = '.' + f.name.split('.').pop().toLowerCase();
+        return allowed.has(ext);
+      });
+      if (valid.length === 0) {
+        showUploadError('Only .pdf, .txt, and .md files are supported.');
+        return;
+      }
+      hideUploadError();
+      // Deduplicate by name
+      const existingNames = new Set(selectedFiles.map(f => f.name));
+      valid.forEach(f => { if (!existingNames.has(f.name)) selectedFiles.push(f); });
+      renderFileList();
+    }
+
+    function renderFileList() {
+      const list     = document.getElementById('file-list');
+      const items    = document.getElementById('file-items');
+      const btn      = document.getElementById('upload-btn');
+      items.innerHTML = '';
+      if (selectedFiles.length === 0) {
+        list.classList.add('hidden');
+        btn.disabled = true;
+        return;
+      }
+      list.classList.remove('hidden');
+      btn.disabled = false;
+      selectedFiles.forEach((f, i) => {
+        const ext  = f.name.split('.').pop().toLowerCase();
+        const size = f.size < 1024 ? f.size + ' B' : f.size < 1048576 ? (f.size/1024).toFixed(1) + ' KB' : (f.size/1048576).toFixed(1) + ' MB';
+        const icon = ext === 'pdf' ? '📄' : ext === 'md' ? '📝' : '📃';
+        const row  = document.createElement('div');
+        row.className = 'flex items-center gap-2 bg-surface-700 rounded-lg px-3 py-2 border border-white/5';
+        row.innerHTML = `
+          <span class="text-sm">${icon}</span>
+          <div class="flex-1 min-w-0">
+            <p class="text-xs text-slate-300 font-medium truncate">${esc(f.name)}</p>
+            <p class="text-[10px] text-slate-600">${size}</p>
+          </div>
+          <button onclick="removeFile(${i})" class="text-slate-600 hover:text-red-400 transition-colors">
+            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+            </svg>
+          </button>`;
+        items.appendChild(row);
+      });
+    }
+
+    function removeFile(index) {
+      selectedFiles.splice(index, 1);
+      renderFileList();
+    }
+
+    // ── Upload ─────────────────────────────────────────────
+    async function uploadFiles() {
+      if (selectedFiles.length === 0) return;
+      setUploadLoading(true);
+      hideUploadError();
+
+      const formData = new FormData();
+      selectedFiles.forEach(f => formData.append('files', f));
+
+      try {
+        const res = await fetch('/upload', { method: 'POST', body: formData });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || `Upload failed (HTTP ${res.status})`);
+        }
+        const data = await res.json();
+        sessionId    = data.session_id;
+        // API returns { session_id, uploads: [{filename, collection, chunks}] }
+        sessionFiles = (data.uploads || []).map(u => u.filename);
+        showSessionReady();
+      } catch (err) {
+        showUploadError(err.message);
+      } finally {
+        setUploadLoading(false);
+      }
+    }
+
+    function showSessionReady() {
+      // Persist to sessionStorage so page refresh keeps the session
+      sessionStorage.setItem(SS_ID, sessionId);
+      sessionStorage.setItem(SS_FILES, JSON.stringify(sessionFiles));
+
+      document.getElementById('session-badge').classList.remove('hidden');
+      document.getElementById('session-file-count').textContent =
+        sessionFiles.length === 1 ? '1 file ready' : `${sessionFiles.length} files ready`;
+
+      // Show source pills in chat panel
+      const pills = document.getElementById('source-pills');
+      const hint  = document.getElementById('query-hint');
+      pills.innerHTML = '';
+      sessionFiles.forEach(name => {
+        const pill = document.createElement('span');
+        pill.className = 'file-pill';
+        const ext = name.split('.').pop().toLowerCase();
+        const icon = ext === 'pdf' ? '📄' : ext === 'md' ? '📝' : '📃';
+        pill.textContent = icon + ' ' + name;
+        pill.title = name;
+        pills.appendChild(pill);
+      });
+      pills.classList.remove('hidden');
+      hint.classList.add('hidden');
+
+      // Enable Ask button, hide warning
+      document.getElementById('ask-btn').disabled = false;
+      document.getElementById('no-session-warning').classList.add('hidden');
+      document.getElementById('query-input').focus();
+    }
+
+    function resetSession() {
+      sessionId    = null;
+      sessionFiles = [];
+      selectedFiles = [];
+      chatMessages  = [];
+      sessionStorage.removeItem(SS_ID);
+      sessionStorage.removeItem(SS_FILES);
+      renderFileList();
+      document.getElementById('session-badge').classList.add('hidden');
+      document.getElementById('source-pills').classList.add('hidden');
+      document.getElementById('query-hint').classList.remove('hidden');
+      document.getElementById('ask-btn').disabled = true;
+      document.getElementById('no-session-warning').classList.remove('hidden');
+      // Clear chat history, show empty state
+      const hist = document.getElementById('chat-history');
+      hist.innerHTML = '';
+      const empty = document.createElement('div');
+      empty.id = 'empty-state';
+      empty.className = 'glass rounded-2xl p-8 text-center animate-fade-in';
+      empty.innerHTML = `
+        <div class="w-12 h-12 mx-auto mb-3 rounded-2xl bg-indigo-500/10 border border-indigo-500/15 flex items-center justify-center">
+          <svg class="w-6 h-6 text-indigo-400/60" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/>
+          </svg>
+        </div>
+        <p class="text-sm text-slate-500">Upload a document to get started,<br/>then ask anything about it.</p>`;
+      hist.appendChild(empty);
+    }
+
+    // ── Ask ────────────────────────────────────────────────
+    function handleQueryKeydown(e) {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        submitQuery();
+      }
+    }
+
+    async function submitQuery() {
+      if (!sessionId) return;
+      const query = document.getElementById('query-input').value.trim();
+      if (!query || query.length < 2) {
+        document.getElementById('query-input').focus();
+        return;
+      }
+
+      // Add user bubble
+      addChatBubble('user', query);
+      document.getElementById('query-input').value = '';
+
+      // Show shimmer
+      setAskLoading(true);
+
+      try {
+        const res = await fetch('/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query, session_id: sessionId }),
+        });
+
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          // Handle expired session specially
+          if (res.status === 404) {
+            sessionStorage.removeItem(SS_ID);
+            sessionStorage.removeItem(SS_FILES);
+            sessionId = null;
+            document.getElementById('ask-btn').disabled = true;
+            document.getElementById('no-session-warning').classList.remove('hidden');
+            document.getElementById('session-badge').classList.add('hidden');
+            document.getElementById('source-pills').classList.add('hidden');
+            document.getElementById('query-hint').classList.remove('hidden');
+            showToast('⚠️ Session expired — please re-upload your files.');
+            setAskLoading(false);
+            return;
+          }
+          throw new Error(err.detail || `HTTP ${res.status}`);
+        }
+
+        const data = await res.json();
+        addChatBubble('ai', data.answer || '_No answer returned._');
+      } catch (err) {
+        addChatBubble('ai', `> ❌ **Error:** ${err.message}`);
+      } finally {
+        setAskLoading(false);
+      }
+    }
+
+    function addChatBubble(role, text) {
+      // Remove empty state if present
+      const empty = document.getElementById('empty-state');
+      if (empty) empty.remove();
+
+      const shimmer = document.getElementById('loading-shimmer');
+      const hist    = document.getElementById('chat-history');
+
+      const bubble = document.createElement('div');
+      bubble.className = 'animate-slide-up';
+
+      if (role === 'user') {
+        bubble.innerHTML = `
+          <div class="flex justify-end">
+            <div class="bubble-user px-4 py-3 max-w-[85%]">
+              <p class="text-sm text-indigo-100 leading-relaxed">${esc(text)}</p>
+            </div>
+          </div>`;
+      } else {
+        bubble.innerHTML = `
+          <div class="flex justify-start">
+            <div class="bubble-ai px-5 py-4 max-w-full w-full">
+              <div class="flex items-center gap-2 mb-3 pb-2.5 border-b border-white/5">
+                <div class="w-5 h-5 rounded-lg bg-indigo-600/30 border border-indigo-500/25 flex items-center justify-center">
+                  <svg class="w-3 h-3 text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+                  </svg>
+                </div>
+                <span class="text-[10px] font-semibold text-indigo-400 uppercase tracking-wider">Gemini AI</span>
+                <button onclick="copyText(this, ${JSON.stringify(text)})"
+                  class="ml-auto flex items-center gap-1 text-[10px] text-slate-600 hover:text-indigo-400 transition-colors">
+                  <svg class="copy-icon w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+                  </svg>
+                  Copy
+                </button>
+              </div>
+              <div class="md-body text-sm leading-relaxed">${marked.parse(text)}</div>
+            </div>
+          </div>`;
+      }
+
+      // Insert before shimmer (or append)
+      if (shimmer && shimmer.parentNode === hist) {
+        hist.insertBefore(bubble, shimmer);
+      } else {
+        hist.appendChild(bubble);
+      }
+
+      // Scroll into view
+      bubble.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
+
+    // ── Copy individual answer ─────────────────────────────
+    async function copyText(btn, text) {
+      await navigator.clipboard.writeText(text).catch(() => {});
+      const icon = btn.querySelector('.copy-icon');
+      icon.innerHTML = `<path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>`;
+      setTimeout(() => {
+        icon.innerHTML = `<path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/>`;
+      }, 2000);
+    }
+
+    // ── Loading states ─────────────────────────────────────
+    function setUploadLoading(on) {
+      const btn      = document.getElementById('upload-btn');
+      const icon     = document.getElementById('upload-icon');
+      const spinner  = document.getElementById('upload-spinner');
+      const label    = document.getElementById('upload-label');
+      btn.disabled   = on;
+      icon.classList.toggle('hidden', on);
+      spinner.classList.toggle('hidden', !on);
+      label.textContent = on ? 'Processing…' : 'Upload & Process';
+    }
+
+    function setAskLoading(on) {
+      const btn     = document.getElementById('ask-btn');
+      const icon    = document.getElementById('ask-icon');
+      const spinner = document.getElementById('ask-spinner');
+      const label   = document.getElementById('ask-label');
+      const shimmer = document.getElementById('loading-shimmer');
+      btn.disabled  = on;
+      icon.classList.toggle('hidden', on);
+      spinner.classList.toggle('hidden', !on);
+      label.textContent = on ? 'Thinking…' : 'Ask';
+      shimmer.classList.toggle('hidden', !on);
+      if (on) shimmer.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
+
+    // ── Error helpers ──────────────────────────────────────
+    function showUploadError(msg) {
+      const box = document.getElementById('upload-error');
+      document.getElementById('upload-error-msg').textContent = msg;
+      box.classList.remove('hidden');
+    }
+    function hideUploadError() {
+      document.getElementById('upload-error').classList.add('hidden');
+    }
+
+    // ── Escape HTML ────────────────────────────────────────
+    function esc(str) {
+      return String(str)
+        .replace(/&/g,'&amp;').replace(/</g,'&lt;')
+        .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+  </script>
+</body>
+</html>
